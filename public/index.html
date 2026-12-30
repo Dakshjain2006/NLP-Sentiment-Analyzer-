@@ -114,10 +114,10 @@ textarea::placeholder{color:#ccc8bd}
     <div class="brand-dot">🎭</div>
     <div>
       <div class="brand-name">Sentiment Analyzer</div>
-      <div class="brand-tag">NLP · AI Powered · by Daksh Jain</div>
+      <div class="brand-tag">AI Powered · by Daksh Jain</div>
     </div>
   </div>
-  <div class="header-right">claude-sonnet · real-time analysis</div>
+  <div class="header-right">Powered by Claude</div>
 </header>
 
 <div class="main">
@@ -214,7 +214,7 @@ async function analyze() {
 
   const prompt = `You are an expert NLP sentiment analysis system. Analyze the sentiment of this text and return ONLY valid JSON with no markdown:
 
-Text: "${text.slice(0,1500)}"
+Text: "${text.slice(0,10000)}"
 
 Return this exact JSON:
 {"overall":"Positive|Negative|Neutral|Mixed","positive_score":<0-100>,"neutral_score":<0-100>,"negative_score":<0-100>,"confidence":<0-100>,"emotions":[{"name":"joy","score":<0-100>},{"name":"anger","score":<0-100>},{"name":"sadness","score":<0-100>},{"name":"fear","score":<0-100>},{"name":"surprise","score":<0-100>},{"name":"disgust","score":<0-100>}],"key_phrases":[{"text":"phrase","sentiment":"positive|negative|neutral"}],"summary":"2-3 sentence analysis of tone, style and sentiment","context":"1-2 sentences about likely intent or context of this text"}
@@ -222,7 +222,7 @@ Return this exact JSON:
 Rules: scores must sum to ~100 for pos/neu/neg. Include top 5-6 key phrases.`;
 
   try {
-    const res = await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:'claude-sonnet-4-20250514',max_tokens:800,messages:[{role:'user',content:prompt}]})});
+    const res = await fetch('/api/analyze',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt})});
     const data = await res.json();
     if(data.error) throw new Error(data.error.message);
     let raw=''; for(const b of(data.content||[])) if(b.type==='text') raw+=b.text;
@@ -231,12 +231,15 @@ Rules: scores must sum to ~100 for pos/neu/neg. Include top 5-6 key phrases.`;
     if(s<0||e<0) throw new Error('Invalid response');
     const p = JSON.parse(raw.slice(s,e+1));
     stopLoad(); render(p, text);
-    history.unshift({text: text.slice(0,50)+(text.length>50?'…':''), overall: p.overall, score: p.confidence});
+    history.unshift({text: text.slice(0,50)+(text.length>50?'…':''), overall: p.overall || 'Neutral', score: p.confidence});
     if(history.length>5) history.pop();
     renderHistory();
   } catch(err){ stopLoad(); showError('Analysis failed: '+err.message); }
   document.getElementById('analyze-btn').disabled=false;
 }
+
+// Text from the AI is escaped, so it can never run as HTML.
+function esc(s) { const box = document.createElement('div'); box.textContent = String(s ?? ''); return box.innerHTML; }
 
 function render(d, text) {
   const ov = d.overall||'Neutral';
@@ -252,7 +255,7 @@ function render(d, text) {
   // Emotions
   const emGrid = document.getElementById('emotion-grid');
   const emEmojis = {joy:'😊',anger:'😠',sadness:'😢',fear:'😨',surprise:'😲',disgust:'🤢'};
-  emGrid.innerHTML = (d.emotions||[]).filter(e=>e.score>5).sort((a,b)=>b.score-a.score).map(e=>
+  emGrid.innerHTML = (d.emotions||[]).map(e=>({name:esc(e.name),score:Math.round(Number(e.score)||0)})).filter(e=>e.score>5).sort((a,b)=>b.score-a.score).map(e=>
     `<div class="emotion">${emEmojis[e.name]||'●'} ${e.name} <div class="bar-inline"><div class="fill-inline" style="width:${e.score}%"></div></div> <span style="font-size:11px;font-family:'DM Mono',monospace;color:var(--muted)">${e.score}%</span></div>`
   ).join('');
 
@@ -260,7 +263,7 @@ function render(d, text) {
   document.getElementById('context-text').textContent = d.context||'—';
 
   const pl = document.getElementById('phrase-list');
-  pl.innerHTML = (d.key_phrases||[]).map(p=>`<span class="phrase ${p.sentiment==='positive'?'p':p.sentiment==='negative'?'n':'u'}">${p.text}</span>`).join('');
+  pl.innerHTML = (d.key_phrases||[]).map(p=>`<span class="phrase ${p.sentiment==='positive'?'p':p.sentiment==='negative'?'n':'u'}">${esc(p.text)}</span>`).join('');
 
   document.getElementById('results').style.display='block';
   document.getElementById('results').scrollIntoView({behavior:'smooth'});
@@ -270,7 +273,7 @@ function renderHistory(){
   if(history.length===0) return;
   document.getElementById('history-section').style.display='block';
   document.getElementById('history-list').innerHTML = history.map(h=>
-    `<div class="hist-item"><div class="hist-text">${h.text}</div><div class="hist-label ${h.overall.toLowerCase()}">${h.overall}</div><div class="hist-score">${h.score}% conf.</div></div>`
+    `<div class="hist-item"><div class="hist-text">${esc(h.text)}</div><div class="hist-label ${esc(h.overall).toLowerCase()}">${esc(h.overall)}</div><div class="hist-score">${Math.round(Number(h.score)||0)}% conf.</div></div>`
   ).join('');
 }
 
